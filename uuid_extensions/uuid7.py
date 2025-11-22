@@ -18,7 +18,6 @@ __all__ = (
 
 import datetime
 import os
-import struct
 import time
 from typing import Callable, Optional, Union
 import uuid
@@ -31,8 +30,7 @@ def uuid7(
     ms: Optional[int] = None,
     as_type: Optional[str] = None,
     time_func: Callable[[], int] = time_ms,
-    _last=[0, 0, 0, 0],
-    _last_as_of=[0, 0, 0, 0],
+    _last=[0, 0, 0, 0]
 ) -> Union[uuid.UUID, str, int, bytes]:
     """
     UUID v7, following the proposed extension to RFC4122 described in
@@ -111,8 +109,22 @@ def uuid7(
     else:
         ms = int(ms)  # Fail fast if not an int
 
-    rand_a = int.from_bytes(os.urandom(2))
-    rand_b = int.from_bytes(os.urandom(8))
+    last_ms = _last[0]
+    counter = _last[1]
+
+    if ms == last_ms:
+        counter = (counter + 1) & 0xFFFF  # safe wrap
+    else:
+        last_ms = ms
+        counter = 0
+    
+    _last[0] = last_ms
+    _last[1] = counter
+
+    rand_a = int.from_bytes(os.urandom(2), "big")
+    rand_b = int.from_bytes(os.urandom(8), "big")
+    rand_b = (rand_b & (~0xFFFF)) | (counter & 0xFFFF)
+
     uuid_bytes = uuidfromvalues(ms, rand_a, rand_b)
 
     uuid_int = int.from_bytes(uuid_bytes)
@@ -136,9 +148,9 @@ def uuidfromvalues(unix_ts_ms: int, rand_a: int, rand_b: int):
     rand_a &= 0xfff
     rand_b &= 0x3fffffffffffffff
 
-    final_bytes = unix_ts_ms.to_bytes(6)
-    final_bytes += ((version<<12)+rand_a).to_bytes(2)
-    final_bytes += ((var<<62)+rand_b).to_bytes(8)
+    final_bytes = unix_ts_ms.to_bytes(6, "big")
+    final_bytes += ((version << 12) + rand_a).to_bytes(2, "big")
+    final_bytes += ((var << 62) + rand_b).to_bytes(8, "big")
 
     return final_bytes
 
@@ -236,7 +248,7 @@ def timestamp_ms(
 
     uuid_version = x[6] >> 4
     if uuid_version == 7:
-        return int.from_bytes(x[:6])
+        return int.from_bytes(x[:6], "big")
     elif suppress_error:
         return None
     else:
