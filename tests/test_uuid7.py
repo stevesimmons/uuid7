@@ -49,3 +49,49 @@ def test_retrieving_timestamp():
     found = uuid_to_datetime(test_vector)
     assert found != None
     assert found.timestamp() == expected_ms / 1000
+
+def test_uuid7_monotonicity_same_ms_tick():
+    """
+    Ensure counter is incremented when uuid7() is called multiple times
+    within the same ms tick.
+    """
+    fixed_ms = int(time.time() * 1000)
+
+    # Force uuid7 to use a fixed timestamp
+    u1 = uuid7(fixed_ms, as_type="bytes")
+    u2 = uuid7(fixed_ms, as_type="bytes")
+
+    u1b = bytes(u1) # type: ignore
+    u2b = bytes(u2) # type: ignore
+
+    # Extract last 2 bytes of random_b where counter is injected
+    counter1 = u1b[-2] << 8 | u1b[-1]
+    counter2 = u2b[-2] << 8 | u2b[-1]
+
+    assert counter2 == (counter1 + 1) & 0xFFFF
+
+
+def test_uuid7_big_endian_timestamp_encoding():
+    """
+    Ensure timestamp is encoded using big-endian byte order as required.
+    """
+    ms = 1700000000000  # arbitrary constant
+
+    u = uuid7(ms, as_type="bytes")
+    ub = bytes(u) # type: ignore
+
+    extracted_ms = int.from_bytes(ub[:6], "big")
+    assert extracted_ms == ms
+
+
+def test_timestamp_ms_extraction_big_endian():
+    """
+    Ensure timestamp_ms() properly extracts big-endian timestamp.
+    """
+    ms = 1700000000123
+    u = uuid7(ms)
+
+    extracted = uuid_to_datetime(u) # type: ignore
+    assert extracted is not None
+    assert extracted.timestamp() == ms / 1000
+
